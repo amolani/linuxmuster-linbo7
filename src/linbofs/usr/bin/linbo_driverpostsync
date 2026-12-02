@@ -32,71 +32,28 @@ driver_log(){
 }
 
 
-request_registry_action(){
-  local action="$1"
-  local inf_count="$2"
+# The image sync restores the registry hives from the image, so a RunOnce
+# value written by an earlier run is gone at this point. reged cannot delete
+# values either: a .reg line "name"=- is stored as the string "-". Only the
+# fallback therefore changes the registry.
+register_runonce_fallback(){
+  local inf_count="$1"
 
-  case "$action" in
-    task)
-      cat > "$DRIVERPOSTSYNC_REGISTRY_FILE" << 'REG'
+  cat > "$DRIVERPOSTSYNC_REGISTRY_FILE" << 'REG'
 Windows Registry Editor Version 5.00
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce]
-"LinboDriverInstall"=-
-"!LinboDriverInstall"=-
-REG
-      driver_log "SYSTEM startup task detected; legacy RunOnce values will be removed."
-      ;;
-    fallback)
-      cat > "$DRIVERPOSTSYNC_REGISTRY_FILE" << 'REG'
-Windows Registry Editor Version 5.00
-
-[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce]
-"LinboDriverInstall"=-
 "!LinboDriverInstall"="cmd.exe /d /s /c C:\\Drivers\\LINBO\\pnputil-install.cmd"
 REG
-      driver_log "Warning: SYSTEM startup task missing; !LinboDriverInstall fallback requires an administrator logon."
-      ;;
-    remove)
-      cat > "$DRIVERPOSTSYNC_REGISTRY_FILE" << 'REG'
-Windows Registry Editor Version 5.00
-
-[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce]
-"LinboDriverInstall"=-
-"!LinboDriverInstall"=-
-REG
-      ;;
-    *)
-      driver_log "Invalid registry action: $action"
-      return 1
-      ;;
-  esac
+  driver_log "Warning: SYSTEM startup task missing; !LinboDriverInstall fallback requires an administrator logon."
 
   linbo_patch_registry "$DRIVERPOSTSYNC_REGISTRY_FILE" > "$DRIVERPOSTSYNC_REGISTRY_LOG" 2>&1
   DRIVERPOSTSYNC_REGISTRY_RC=$?
   tee -a "$DRIVERPOSTSYNC_LOG" < "$DRIVERPOSTSYNC_REGISTRY_LOG"
   if [ "$DRIVERPOSTSYNC_REGISTRY_RC" = "0" ]; then
-    case "$action" in
-      task)
-        driver_log "Driver auto-install: $inf_count INF files, persistent SYSTEM startup task ready"
-        ;;
-      fallback)
-        driver_log "RunOnce fallback registered for $inf_count INF files; administrator logon required"
-        ;;
-      remove)
-        if [ "$DRIVERPOSTSYNC_CLEANUP" = "1" ]; then
-          driver_log "Removed stale LinboDriverInstall RunOnce values."
-        else
-          driver_log "Removed stale LinboDriverInstall RunOnce values"
-        fi
-        ;;
-    esac
+    driver_log "RunOnce fallback registered for $inf_count INF files; administrator logon required"
   else
-    if [ "$action" = "remove" ] && [ "$DRIVERPOSTSYNC_CLEANUP" = "1" ]; then
-      driver_log "Warning: linbo_patch_registry returned $DRIVERPOSTSYNC_REGISTRY_RC while removing RunOnce; some LINBO 7.4 releases do not provide a reliable exit status, inspect helper output."
-    else
-      driver_log "Warning: linbo_patch_registry returned $DRIVERPOSTSYNC_REGISTRY_RC while requesting RunOnce $action; some LINBO 7.4 releases do not provide a reliable exit status, inspect helper output."
-    fi
+    driver_log "Warning: linbo_patch_registry returned $DRIVERPOSTSYNC_REGISTRY_RC; RunOnce fallback not registered, inspect helper output."
   fi
   rm -f "$DRIVERPOSTSYNC_REGISTRY_FILE" "$DRIVERPOSTSYNC_REGISTRY_LOG"
   return 0
@@ -165,7 +122,6 @@ cleanup_managed_state(){
     driver_log "Failed to clear managed target or image cache."
     DRIVERPOSTSYNC_RC=1
   fi
-  request_registry_action remove 0
 }
 
 
@@ -627,16 +583,14 @@ fi
 detect_system_task
 
 if [ "$DRIVERPOSTSYNC_BATCH_READY" = "1" ] && [ "$DRIVERPOSTSYNC_TASK_READY" = "1" ]; then
-  request_registry_action task "$INF_COUNT"
+  driver_log "SYSTEM startup task detected; no RunOnce fallback registered."
+  driver_log "Driver auto-install: $INF_COUNT INF files, persistent SYSTEM startup task ready"
 elif [ "$DRIVERPOSTSYNC_BATCH_READY" = "1" ]; then
-  request_registry_action fallback "$INF_COUNT"
+  register_runonce_fallback "$INF_COUNT"
+elif [ "$DRIVERPOSTSYNC_INSTALL_READY" != "1" ]; then
+  driver_log "Driver payload unavailable — no RunOnce fallback registered."
 else
-  if [ "$DRIVERPOSTSYNC_INSTALL_READY" != "1" ]; then
-    driver_log "Driver payload unavailable — clearing RunOnce fallbacks."
-  else
-    driver_log "No INF files found — clearing RunOnce fallbacks."
-  fi
-  request_registry_action remove 0
+  driver_log "No INF files found — no RunOnce fallback registered."
 fi
 
 persist_driver_log

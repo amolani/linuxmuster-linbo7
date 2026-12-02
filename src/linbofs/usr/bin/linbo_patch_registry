@@ -2,7 +2,7 @@
 #
 # linbo_patch_registry
 # thomas@linuxmuster.net
-# 20230726
+# 20261202
 #
 
 usage(){
@@ -17,6 +17,25 @@ usage(){
   echo "specified as the second parameter."
   echo
   exit "$RC"
+}
+
+
+# reged_import_ok <reged exit status> <reged output file>
+# reged -I exits with 2 after writing a changed hive and with 0 if nothing was
+# written, which also covers a failed import or a failed write. A hive that
+# cannot be opened for writing is opened read-only, reported as "OK" and also
+# ends with 2 without being written. Only the output tells these cases apart.
+reged_import_ok(){
+  local status="$1"
+  local output="$2"
+
+  grep -q "operation SUCCEEDED" "$output" || return 1
+  grep -q "trying read-only" "$output" && return 1
+  case "$status" in
+    2) return 0 ;;
+    0) grep -q "^None!" "$output" ;;
+    *) return 1 ;;
+  esac
 }
 
 
@@ -66,6 +85,10 @@ sed -i 's|{\$HostName\$}|'"$HOSTNAME"'|g
 # split regfile into handy parts
 grep ^"[\[\"]" "$regtmp" | csplit -s -z -f "$prefix" - '/^\[/' '{*}'
 
+# reged output of the current part
+reglog="/tmp/reged.$$.log"
+RC=0
+
 # iterate over regfiles
 for i in ${prefix}*; do
   # add windows registry header
@@ -75,11 +98,21 @@ for i in ${prefix}*; do
   hive_file="$hive_dir/$(echo "$hive" | tr a-z A-Z)"
   if [ ! -s "$hive_file" ]; then
     echo "Skipping invalid hive $(grep -i ^'\[HKEY' "$i")."
+    RC=1
     continue
   fi
-  reged -I -C "$hive_file" "$branch\\$hive" "$i"
+  reged -I -C "$hive_file" "$branch\\$hive" "$i" > "$reglog" 2>&1
+  regstatus="$?"
+  cat "$reglog"
+  if ! reged_import_ok "$regstatus" "$reglog"; then
+    echo "Failed to import $(grep -i ^'\[HKEY' "$i") (reged exit status $regstatus)."
+    RC=1
+  fi
 done
+rm -f "$reglog"
 
-[ -n "$mounted" ] && umount "$mntpnt"
+if [ -n "$mounted" ]; then
+  umount "$mntpnt" || RC=1
+fi
 
-exit "$?"
+exit "$RC"
