@@ -3,7 +3,7 @@
 # linbo_driverpostsync
 # Deploys image-assigned Windows driver profiles selected by client DMI.
 # ahmed.alani@netzint.de
-# 20260718
+# 20261202
 #
 
 
@@ -481,7 +481,11 @@ for FOLDER in $MATCHED_FOLDERS; do
     continue
   fi
 
-  if sync_profile_payload -a --delete --timeout=120 "$LINBOSERVER::linbo/drivers/$FOLDER/" "$STAGING_PROFILE/" > "$DRIVERPOSTSYNC_RSYNC_LOG" 2>&1; then
+  # Unchanged files are hard-linked from the last-known-good cache instead of
+  # being downloaded again; rsync copies them locally if linking fails.
+  LINK_DEST=""
+  [ -d "$ACTIVE_PROFILE" ] && LINK_DEST="--link-dest=$ACTIVE_PROFILE"
+  if sync_profile_payload -a --delete --timeout=120 ${LINK_DEST:+"$LINK_DEST"} "$LINBOSERVER::linbo/drivers/$FOLDER/" "$STAGING_PROFILE/" > "$DRIVERPOSTSYNC_RSYNC_LOG" 2>&1; then
     tee -a "$DRIVERPOSTSYNC_LOG" < "$DRIVERPOSTSYNC_RSYNC_LOG"
     SWAP_OK=1
     if [ -d "$ACTIVE_PROFILE" ] && ! mv "$ACTIVE_PROFILE" "$PREVIOUS_PROFILE"; then
