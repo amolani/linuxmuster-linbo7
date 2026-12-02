@@ -14,6 +14,9 @@ Papierkorb/*
 [Rr][Ee][Cc][Yy][Cc][Ll][Ee][DdRr]/*
 \$[Rr][Ee][Cc][Yy][Cc][Ll][Ee].[Bb][Ii][Nn]/*
 [Ll][Ii][Nn][Bb][Oo].[Ll][Ss][Tt]
+# Windows drivers staged per client by linbo_driverpostsync; C:\Drivers itself
+# stays, it carries the ACL the SYSTEM startup task checks
+[Dd][Rr][Ii][Vv][Ee][Rr][Ss]/[Ll][Ii][Nn][Bb][Oo]
 swap.img
 tmp/*
 var/log/ConsoleKit/history
