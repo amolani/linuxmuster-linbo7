@@ -309,6 +309,76 @@ RunOnce fallback. Like the normal profile path, it returns successfully
 without changing state when `/mnt` is not a Windows target. It must not remove
 unrelated administrator files.
 
+## Changes after the extraction
+
+The edulution packages changed the runtime after the behavior-preserving
+extraction:
+
+- Step 7 passes `--link-dest` with the active cache of the same profile, so
+  unchanged payload files are hard-linked instead of downloaded again.
+- Step 11 no longer clears RunOnce values: `reged` cannot delete values, and
+  the image sync restores the hives anyway. The runtime only registers the
+  `!LinboDriverInstall` fallback when the SYSTEM task is missing, and
+  `linbo_patch_registry` reports a failed import.
+- `rsync.exclude` leaves out `Drivers/LINBO` when an image is created or
+  synced, so a client's staged drivers never end up in an image.
+  `C:\Drivers` stays in the image with the ACL the SYSTEM task checks.
+- `Install-LinboDriverTask.ps1` ships in `/srv/linbo/linuxmuster-win`.
+
+## Status reporting
+
+Each run reports its result to the server with `sendlog`. The server's
+`rsync-pre-download.sh` stores `.status` uploads as
+`/var/log/linuxmuster/linbo/<host>_<name>.status` and keeps one line per
+image (field 3), so the files need no server change. `linuxmuster-tools7`
+(`LinboDriverStatusManager`) parses them strictly and `lmncli linbo drivers
+status` shows them.
+
+`linbo_driverpostsync` writes `<host>_drivers.status` at every exit:
+
+```text
+202612021430 drivers: win11 format=1 result=staged profiles=lenovo-21l4 inf=12 install=task rc=0 token=0f3a9c1e5b7d2468
+```
+
+| Field | Values |
+|---|---|
+| `result` | `staged`, `no-match`, `no-inf`, `failed`, `cleanup`, `not-windows` |
+| `profiles` | matched profiles, comma-separated, or `-` |
+| `inf` | number of staged INF files |
+| `install` | `task`, `runonce`, `none` (fallback not registered), `-` (nothing staged) |
+| `rc` | exit status of the runtime |
+| `token` | random hex token of this staging, `-` if nothing was staged |
+
+Windows installs the drivers while LINBO is not running, so the result is
+read at the next sync. `linbo_driverpostsync` writes the token to
+`C:\Drivers\LINBO\linbo-staging.txt` (`image=<image> token=<token>`), and
+the generated `pnputil-install.cmd` writes it with pnputil's exit code to
+`C:\Drivers\LINBO\linbo-result.txt` (`token=<token> rc=<rc>`, CRLF) right
+after pnputil returns. The startup task and the RunOnce fallback both run
+that batch.
+
+`linbo_sync`'s `restore()` calls `linbo_driverresult <partition>` before
+`check_status`, which may format the partition, and before the file sync
+removes `C:\Drivers\LINBO`. It mounts the partition read-only on its own
+mount point and writes `<host>_drivers-install.status`:
+
+```text
+202612031015 install: win11 format=1 token=0f3a9c1e5b7d2468 result=installed rc=0
+```
+
+| `result` | Meaning |
+|---|---|
+| `installed` | pnputil exit code 0, 1641 or 3010 |
+| `no-change` | 259: no matching device or a better driver is already active |
+| `failed` | any other exit code, or one that cannot be read (`rc=-`) |
+| `not-run` | no result with the staging's token: Windows was not started, nobody with administrator rights logged on for the RunOnce fallback, or the task refused the batch |
+
+Without a valid `linbo-staging.txt` nothing is reported. Every failure ends
+with exit status 0, so the sync never fails because of the report. Because
+the next sync stages the drivers again, the reported result usually belongs
+to the staging before the current `<host>_drivers.status` line; equal tokens
+show that both lines describe the same staging.
+
 ## Behavior extraction versus later hardening
 
 The first LINBO implementation is a code-ownership refactoring. It must not

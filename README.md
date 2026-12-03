@@ -453,23 +453,33 @@ Note that there are some restrictions by the use of wireless network connections
 
 ## Windows driver profiles
 Since 7.4 Linbo can deliver model-specific Windows drivers. One Windows image can serve many hardware models; each client receives only the drivers matching its DMI vendor and product.
-1. Create a profile directory `/srv/linbo/drivers/<profile>/` with a `match.conf`:
+1. Prepare the golden image once: run `C:\linuxmuster-win\Install-LinboDriverTask.ps1` as administrator in its Windows and create the image again. The script ships in `/srv/linbo/linuxmuster-win`, which Linbo copies to `C:\linuxmuster-win`. It registers the `LINBO-Driver-Install` startup task, which installs the drivers at the next Windows start without a logon.
+2. Create a profile on the server, from the hardware inventory of a client or from a vendor and product:
+    ```
+    lmncli linbo drivers models
+    lmncli linbo drivers create lenovo-21l4 --from-host r101-pc01
+    ```
+    This creates `/srv/linbo/drivers/lenovo-21l4/match.conf`:
     ```
     [match]
     vendor = LENOVO
     product = 21L4
     ```
     `vendor` must match exactly, `product` is a case-sensitive substring (`*` matches every model of the vendor).
-2. Copy the extracted `.inf` drivers into the same directory (subdirectories are allowed).
-3. Assign the profile to an image on the server:
+3. Copy the extracted `.inf` drivers into the same directory (subdirectories are allowed).
+4. Assign the profile to an image:
     ```
-    python3 -c 'from linuxmusterTools.linbo import LinboDriverManager, LinboImageManager
-    LinboImageManager(driver_manager=LinboDriverManager()).assign_driver_profile("lenovo-21l4", "win11")'
+    lmncli linbo drivers assign lenovo-21l4 win11
     ```
     This generates `/srv/linbo/images/win11/win11.driverpostsync`. Do not create or edit this file by hand.
-4. Sync the client. Matching drivers are staged in `C:\Drivers\LINBO` and installed by `pnputil` at the next Windows start if the golden image contains the `LINBO-Driver-Install` startup task; otherwise at the next administrator logon (RunOnce).
+5. Sync the client. Matching drivers are staged in `C:\Drivers\LINBO` and installed by `pnputil` at the next Windows start if the golden image contains the startup task; otherwise at the next administrator logon (RunOnce). `C:\Drivers\LINBO` is left out when an image is created or synced.
+6. Check the result:
+    ```
+    lmncli linbo drivers status
+    ```
+    After each sync a client reports what it staged (`<host>_drivers.status` in `/var/log/linuxmuster/linbo`). Before the next sync removes the staged drivers, it also reports how their installation ended in Windows (`<host>_drivers-install.status`), so this result appears one sync later.
 
-Step-by-step guide (German): [docs/windows-treiberprofile-einrichten.de.md](docs/windows-treiberprofile-einrichten.de.md)
+`lmncli linbo drivers` comes with the edulution package of linuxmuster-cli7. Step-by-step guide (German): [docs/windows-treiberprofile-einrichten.de.md](docs/windows-treiberprofile-einrichten.de.md)
 
 ## Execute your own boot scripts
 Perform the following 4 steps to execute your own boot script during the linbo-client's init process:

@@ -101,7 +101,18 @@ today without stubs:
 
 - `convert_size()` (`linbo_partition`) - covered by `test_linbo_partition.sh`.
 - `valid_image_name()` and `valid_profile_name()` (`linbo_driverpostsync`) -
-  covered by `test_linbo_driverpostsync.sh`.
+  covered by `test_linbo_driverpostsync.sh`, together with the status line
+  (`report_status()`, `staging_result()`), the staging token (`new_token()`)
+  and the result line the generated `pnputil-install.cmd` writes.
+- `driver_result()` and its helpers (`linbo_driverresult`) - covered by
+  `test_linbo_driverresult.sh` against a directory standing in for the
+  mounted Windows partition; it also checks that `linbo_sync`'s `restore()`
+  reads the result before it formats or syncs.
+- `reged_import_ok()` (`linbo_patch_registry`), the `Drivers/LINBO` entries
+  of `rsync.exclude` and the task name, marker and batch path shared by
+  `Install-LinboDriverTask.ps1` and `linbo_driverpostsync` - covered by
+  `test_linbo_patch_registry.sh`, `test_rsync_exclude.sh` and
+  `test_driver_task_contract.sh`.
 - `isinteger()`, `stringinstring()`, `remote_cache()`, `validip()`,
   `validhostname()`, `tolower()`, `isalnum()`, `iseven()`, `printargs()`,
   `warmstart()`, `localmode()`, `get_disk_from_partition()`, `getinfo()`,

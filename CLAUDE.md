@@ -21,7 +21,7 @@ linuxmuster-linbo7 is a free and open-source Linux-based network boot (LINBO) im
 - **Stock Ubuntu Kernel**: Uses the stock Ubuntu 26.04 kernel (currently 7.0.x), harvested directly from the build host rather than compiled in-tree
 - **qcow2 Image Format**: Modern image format with compression and sparse file support
 - **Differential Images**: Incremental images using qcow2 backing stores (`.qdiff` extension)
-- **Complete linbo_cmd Refactoring**: Modular command structure (57 scripts in `src/linbofs/usr/bin/`: 56 `linbo_*` commands plus `gui_ctl`)
+- **Complete linbo_cmd Refactoring**: Modular command structure (58 scripts in `src/linbofs/usr/bin/`: 57 `linbo_*` commands plus `gui_ctl`)
 - **NTFS3 Driver**: Native kernel driver enables file-level sync for Windows partitions
 - **WiFi Support**: Built-in wpa_supplicant for wireless network connections
 - **Image Distribution**: Multiple methods - rsync, multicast (udpcast), or BitTorrent
@@ -83,7 +83,7 @@ LINBO uses **qcow2 format with differential imaging**:
 The client environment is a minimal initramfs with:
 - **Init System**: Custom init script (`src/linbofs/init.sh`) using busybox
 - **Shell Environment**: Complete environment with variables like `$LINBOSERVER`, `$IP`, `$HOSTNAME`, etc.
-- **Command Suite**: 57 commands (56 `linbo_*` plus `gui_ctl`) in `/usr/bin/` for all operations
+- **Command Suite**: 58 commands (57 `linbo_*` plus `gui_ctl`) in `/usr/bin/` for all operations
 - **Configuration Parsing**: `start.conf` is split into parseable chunks in `/conf/` (e.g., `/conf/linbo`, `/conf/os.1`, `/conf/part.1.sda1`)
 - **Helper Scripts**: `linbo.sh` for common functions, `.profile` for shell initialization
 
