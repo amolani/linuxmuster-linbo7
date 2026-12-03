@@ -12,7 +12,7 @@ SCRIPT="$(dirname "$0")/../../src/linbofs/usr/bin/linbo_driverpostsync"
 oneTimeSetUp() {
   . "$(dirname "$0")/lib/extract_function.sh"
   extract_function "$SCRIPT" valid_image_name valid_profile_name \
-    driver_log register_runonce_fallback report_status staging_result \
+    driver_log register_runonce_fallback report_status staging_result new_token \
     > "$SHUNIT_TMPDIR/linbo_driverpostsync_validation.sh"
   . "$SHUNIT_TMPDIR/linbo_driverpostsync_validation.sh"
   extract_function "$(dirname "$0")/../../src/linbofs/usr/share/linbo/shell_functions" cleanlog \
@@ -32,6 +32,7 @@ setUp() {
   rm -f "$DRIVERPOSTSYNC_STATUS_FILE" "$SENT_STATUS"
   DRIVERPOSTSYNC_IMAGE="win11"
   unset MATCHED_FOLDERS INF_COUNT DRIVERPOSTSYNC_INSTALL_METHOD DRIVERPOSTSYNC_RC
+  unset DRIVERPOSTSYNC_TOKEN
   unset DRIVERPOSTSYNC_BATCH_READY
   SEND_STATUS=0
 }
@@ -143,17 +144,18 @@ test_report_status_uploads_the_documented_line() {
   INF_COUNT=12
   DRIVERPOSTSYNC_INSTALL_METHOD="task"
   DRIVERPOSTSYNC_RC=0
+  DRIVERPOSTSYNC_TOKEN="0123456789abcdef"
   report_status staged
   assertEquals 0 $?
   assertEquals \
-    "202612021430 drivers: win11 format=1 result=staged profiles=lenovo-21l4,hp-840 inf=12 install=task rc=0" \
+    "202612021430 drivers: win11 format=1 result=staged profiles=lenovo-21l4,hp-840 inf=12 install=task rc=0 token=0123456789abcdef" \
     "$(cat "$SENT_STATUS")"
 }
 
 test_report_status_fills_in_fields_an_early_exit_never_set() {
   report_status cleanup
   assertEquals \
-    "202612021430 drivers: win11 format=1 result=cleanup profiles=- inf=0 install=- rc=0" \
+    "202612021430 drivers: win11 format=1 result=cleanup profiles=- inf=0 install=- rc=0 token=-" \
     "$(cat "$SENT_STATUS")"
 }
 
@@ -220,6 +222,50 @@ test_staging_result_counts_errors_when_nothing_was_staged() {
   MATCHED_FOLDERS=" hp-840"
   DRIVERPOSTSYNC_BATCH_READY=1
   assertEquals "staged" "$(staging_result)"
+}
+
+test_new_token_is_random_hex() {
+  first="$(new_token)"
+  second="$(new_token)"
+  case "$first" in
+    ""|*[!a-f0-9]*) fail "not lower-case hex: '$first'" ;;
+  esac
+  assertTrue "at most 32 characters: '$first'" "[ ${#first} -le 32 ]"
+  assertNotEquals "two stagings got the same token" "$first" "$second"
+}
+
+# Renders pnputil-install.cmd from the printf lines of linbo_driverpostsync
+# into $DRIVERPOSTSYNC_BATCH_TEMP, as the main body writes it.
+render_batch() {
+  DRIVERPOSTSYNC_TOKEN="$1"
+  : > "$DRIVERPOSTSYNC_BATCH_TEMP"
+  sed -n '/^  DRIVERPOSTSYNC_BATCH_TEMP=$(mktemp/,/^     mv "$DRIVERPOSTSYNC_BATCH_TEMP"/p' "$SCRIPT" \
+    | grep '^     printf ' | sed 's/ &&$//' > "$SHUNIT_TMPDIR/render.sh"
+  . "$SHUNIT_TMPDIR/render.sh"
+}
+
+test_batch_leaves_its_result_for_linbo_driverresult() {
+  DRIVERPOSTSYNC_BATCH_TEMP="$SHUNIT_TMPDIR/pnputil-install.cmd"
+  render_batch 0123456789abcdef
+  batch="$(tr -d '\r' < "$DRIVERPOSTSYNC_BATCH_TEMP")"
+  assertTrue "batch not rendered" "[ $(echo "$batch" | wc -l) -gt 20 ]"
+  result_line='>"C:\Drivers\LINBO\linbo-result.txt" echo token=0123456789abcdef rc=%LINBO_RC%'
+
+  # Right after pnputil's exit code is saved, before any branch can delete
+  # the batch or leave it.
+  assertEquals "$result_line" "$(echo "$batch" | grep -A1 '^set "LINBO_RC=%ERRORLEVEL%"$' | tail -n 1)"
+  assertEquals "written once: " 1 "$(echo "$batch" | grep -c 'linbo-result.txt')"
+  # cmd.exe needs CRLF line ends.
+  assertEquals "lines without CRLF: " 0 \
+    "$(grep -v -c "$(printf '\r')$" "$DRIVERPOSTSYNC_BATCH_TEMP")"
+}
+
+test_staging_file_and_batch_share_the_token() {
+  # The main body writes linbo-staging.txt from the same token the batch got.
+  assertEquals 1 "$(grep -c '^  DRIVERPOSTSYNC_TOKEN=$(new_token)$' "$SCRIPT")"
+  assertEquals 1 "$(grep -c "printf 'image=%s token=%s\\\\n' \"\$DRIVERPOSTSYNC_IMAGE\" \"\$DRIVERPOSTSYNC_TOKEN\"" "$SCRIPT")"
+  assertEquals 'DRIVERPOSTSYNC_STAGING_FILE="$DRIVERPOSTSYNC_TARGET/linbo-staging.txt"' \
+    "$(grep '^DRIVERPOSTSYNC_STAGING_FILE=' "$SCRIPT")"
 }
 
 . "$(dirname "$0")/shunit2"

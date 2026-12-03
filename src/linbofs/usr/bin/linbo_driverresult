@@ -1,0 +1,132 @@
+#!/bin/sh
+#
+# linbo_driverresult
+# Reports how the driver installation staged by linbo_driverpostsync ended in
+# Windows, before a sync of the partition removes the evidence.
+# ahmed.alani@netzint.de
+# 20261202
+#
+
+
+#### functions begin ####
+
+usage(){
+  local RC="$1"
+  echo
+  echo "Reports the result of the Windows driver installation that"
+  echo "linbo_driverpostsync staged on a partition. linbo_sync calls it before"
+  echo "the partition is synced, as the sync removes C:\\Drivers\\LINBO."
+  echo
+  echo "Usage: linbo_driverresult <partition> | [help]"
+  echo
+  exit "$RC"
+}
+
+
+# Same rule as in linbo_driverpostsync.
+valid_image_name(){
+  local value="$1"
+  local length
+
+  case "$value" in
+    ""|*[!a-zA-Z0-9_-]*) return 1 ;;
+  esac
+  length=$(printf '%s' "$value" | wc -c)
+  [ "$length" -le 100 ]
+}
+
+
+valid_token(){
+  case "$1" in
+    ""|*[!a-f0-9]*) return 1 ;;
+  esac
+  [ "$(printf '%s' "$1" | wc -c)" -le 32 ]
+}
+
+
+# A cmd.exe %ERRORLEVEL%: a decimal number, negative for NTSTATUS-like codes.
+valid_rc(){
+  case "$1" in
+    ""|-|*[!0-9-]*|?*-*) return 1 ;;
+  esac
+  [ "$(printf '%s' "$1" | wc -c)" -le 11 ]
+}
+
+
+# read_value <file> <key>
+# Prints the value of <key>=<value> from a one-line file written by
+# linbo_driverpostsync (LF) or by pnputil-install.cmd (CRLF).
+read_value(){
+  head -c 512 "$1" | tr -d '\r' | tr ' \t' '\n\n' | sed -n "s/^$2=//p" | head -n 1
+}
+
+
+# install_result <rc>
+# Classifies pnputil's exit code as pnputil-install.cmd does.
+install_result(){
+  case "$1" in
+    0|1641|3010) echo "installed" ;;
+    259) echo "no-change" ;;
+    *) echo "failed" ;;
+  esac
+}
+
+
+# driver_result <windows root>
+# Prints the status line for a staging below the Windows root; nothing, with
+# return code 1, if there is none or it cannot be attributed.
+driver_result(){
+  local target="$1/Drivers/LINBO"
+  local image token rc result
+
+  [ -f "$target/linbo-staging.txt" ] || return 1
+  image="$(read_value "$target/linbo-staging.txt" image)"
+  token="$(read_value "$target/linbo-staging.txt" token)"
+  valid_image_name "$image" && valid_token "$token" || return 1
+
+  # The batch writes its result next to itself, for this staging's token. No
+  # result: the batch did not finish, e.g. no administrator logged on for the
+  # RunOnce fallback or the startup task refused to run it.
+  rc="-"
+  result="not-run"
+  if [ -f "$target/linbo-result.txt" ] &&
+     [ "$(read_value "$target/linbo-result.txt" token)" = "$token" ]; then
+    rc="$(read_value "$target/linbo-result.txt" rc)"
+    if valid_rc "$rc"; then
+      result="$(install_result "$rc")"
+    else
+      rc="-"
+      result="failed"
+    fi
+  fi
+
+  printf '%s install: %s format=1 token=%s result=%s rc=%s\n' \
+    "$(date +%Y%m%d%H%M)" "$image" "$token" "$result" "$rc"
+}
+
+#### functions end ####
+
+
+[ -z "$1" -o "$1" = "help" ] && usage 0
+
+# get environment
+source /usr/share/linbo/shell_functions
+echo "### $timestamp $(basename "$0") $* ###"
+
+DRIVERRESULT_PARTITION="$1"
+DRIVERRESULT_MOUNT="/tmp/linbo-driverresult.$$"
+DRIVERRESULT_STATUS_FILE="/tmp/drivers-install.status"
+
+# Never get in the way of the sync: every failure ends here with 0. A
+# partition that does not exist or holds no file system fails to mount.
+mkdir -p "$DRIVERRESULT_MOUNT" || exit 0
+if linbo_mount "$DRIVERRESULT_PARTITION" "$DRIVERRESULT_MOUNT" -r > /dev/null 2>&1; then
+  if driver_result "$DRIVERRESULT_MOUNT" > "$DRIVERRESULT_STATUS_FILE" 2>/dev/null; then
+    echo "Windows driver installation: $(cut -d' ' -f3- "$DRIVERRESULT_STATUS_FILE")"
+    sendlog "$DRIVERRESULT_STATUS_FILE" > /dev/null 2>&1
+  fi
+  umount "$DRIVERRESULT_MOUNT" 2>/dev/null || umount -l "$DRIVERRESULT_MOUNT" 2>/dev/null
+fi
+rm -f "$DRIVERRESULT_STATUS_FILE"
+rmdir "$DRIVERRESULT_MOUNT" 2>/dev/null
+exit 0

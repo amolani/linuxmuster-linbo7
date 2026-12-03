@@ -43,12 +43,27 @@ report_status(){
 
   profiles=$(echo $MATCHED_FOLDERS | tr ' ' ',')
   [ -n "$profiles" ] || profiles="-"
-  printf '%s drivers: %s format=1 result=%s profiles=%s inf=%s install=%s rc=%s\n' \
+  printf '%s drivers: %s format=1 result=%s profiles=%s inf=%s install=%s rc=%s token=%s\n' \
     "$(date +%Y%m%d%H%M)" "$DRIVERPOSTSYNC_IMAGE" "$result" "$profiles" \
     "${INF_COUNT:-0}" "${DRIVERPOSTSYNC_INSTALL_METHOD:--}" "${DRIVERPOSTSYNC_RC:-0}" \
+    "${DRIVERPOSTSYNC_TOKEN:--}" \
     > "$DRIVERPOSTSYNC_STATUS_FILE" 2>/dev/null || return 0
   sendlog "$DRIVERPOSTSYNC_STATUS_FILE" > /dev/null 2>&1
   return 0
+}
+
+
+# new_token
+# Prints a random hex token that ties a staging to the result the batch
+# leaves in Windows; linbo_driverresult reports both before the next sync.
+new_token(){
+  local token
+
+  token=$(tr -d '-' < /proc/sys/kernel/random/uuid 2>/dev/null | cut -c1-16)
+  case "$token" in
+    ""|*[!a-f0-9]*) token=$(printf '%08x%08x' "$(date +%s)" "$$") ;;
+  esac
+  echo "$token"
 }
 
 
@@ -254,6 +269,8 @@ DRIVERPOSTSYNC_REGISTRY_FILE="/tmp/linbo-driver-install.$$.reg"
 DRIVERPOSTSYNC_REGISTRY_LOG="/tmp/linbo-driverpostsync-registry.$$"
 DRIVERPOSTSYNC_STATUS_FILE="/tmp/drivers.status"
 DRIVERPOSTSYNC_INSTALL_METHOD="-"
+DRIVERPOSTSYNC_TOKEN="-"
+DRIVERPOSTSYNC_STAGING_FILE="$DRIVERPOSTSYNC_TARGET/linbo-staging.txt"
 DRIVERPOSTSYNC_CLEANUP=0
 MATCHED_FOLDERS=""
 INF_COUNT=0
@@ -592,6 +609,7 @@ fi
 
 DRIVERPOSTSYNC_BATCH_READY=0
 if [ "$INF_COUNT" -gt 0 ]; then
+  DRIVERPOSTSYNC_TOKEN=$(new_token)
   DRIVERPOSTSYNC_BATCH_TEMP=$(mktemp "$DRIVERPOSTSYNC_TARGET/.pnputil-install.cmd.tmp.XXXXXX" 2>/dev/null)
   if [ -n "$DRIVERPOSTSYNC_BATCH_TEMP" ] &&
      printf '@echo off\r\n' > "$DRIVERPOSTSYNC_BATCH_TEMP" &&
@@ -602,6 +620,7 @@ if [ "$INF_COUNT" -gt 0 ]; then
      printf '>>"%%LINBO_LOG%%" echo [%%DATE%% %%TIME%%] Starting LINBO driver installation.\r\n' >> "$DRIVERPOSTSYNC_BATCH_TEMP" &&
      printf '"%%SystemRoot%%\\System32\\pnputil.exe" /add-driver C:\\Drivers\\LINBO\\*.inf /subdirs /install >>"%%LINBO_LOG%%" 2>&1\r\n' >> "$DRIVERPOSTSYNC_BATCH_TEMP" &&
      printf 'set "LINBO_RC=%%ERRORLEVEL%%"\r\n' >> "$DRIVERPOSTSYNC_BATCH_TEMP" &&
+     printf '>"C:\\Drivers\\LINBO\\linbo-result.txt" echo token=%s rc=%%LINBO_RC%%\r\n' "$DRIVERPOSTSYNC_TOKEN" >> "$DRIVERPOSTSYNC_BATCH_TEMP" &&
      printf 'if "%%LINBO_RC%%"=="0" goto success\r\n' >> "$DRIVERPOSTSYNC_BATCH_TEMP" &&
      printf 'if "%%LINBO_RC%%"=="259" goto no_action\r\n' >> "$DRIVERPOSTSYNC_BATCH_TEMP" &&
      printf 'if "%%LINBO_RC%%"=="1641" goto success\r\n' >> "$DRIVERPOSTSYNC_BATCH_TEMP" &&
@@ -620,8 +639,15 @@ if [ "$INF_COUNT" -gt 0 ]; then
      mv "$DRIVERPOSTSYNC_BATCH_TEMP" "$DRIVERPOSTSYNC_BATCH_FILE"; then
     DRIVERPOSTSYNC_BATCH_TEMP=""
     DRIVERPOSTSYNC_BATCH_READY=1
+    if ! printf 'image=%s token=%s\n' "$DRIVERPOSTSYNC_IMAGE" "$DRIVERPOSTSYNC_TOKEN" \
+         > "$DRIVERPOSTSYNC_STAGING_FILE" 2>/dev/null; then
+      driver_log "Warning: could not write linbo-staging.txt; the Windows result will not be reported."
+      rm -f "$DRIVERPOSTSYNC_STAGING_FILE"
+      DRIVERPOSTSYNC_TOKEN="-"
+    fi
   else
     driver_log "Failed to create pnputil-install.cmd; installation disabled."
+    DRIVERPOSTSYNC_TOKEN="-"
     [ -z "$DRIVERPOSTSYNC_BATCH_TEMP" ] || rm -f "$DRIVERPOSTSYNC_BATCH_TEMP"
     rm -f "$DRIVERPOSTSYNC_BATCH_FILE"
     DRIVERPOSTSYNC_INSTALL_READY=0

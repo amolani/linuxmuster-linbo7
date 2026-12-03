@@ -286,6 +286,9 @@ restore(){
   # detect differential image file
   [ -s "$imagediff" ] && imagefile="$imagediff"
   echo "Unpacking: $imagefile -> $targetdev"
+  # Report the last Windows driver installation first: the sync removes
+  # C:\Drivers\LINBO, where it left its result.
+  linbo_driverresult "$targetdev"
   check_status "$targetdev" "$imagefile" || force="force"
   if [ "$force" = "force" ]; then
     linbo_format "$targetdev" "$fstype" "$label" ; RC="$?"
