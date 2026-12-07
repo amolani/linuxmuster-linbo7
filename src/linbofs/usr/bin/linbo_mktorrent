@@ -4,7 +4,7 @@
 # Description  : creates the torrent and hash file of an image in the cache
 # Signed-off by: thomas@linuxmuster.net
 # Assisted by  : Claude
-# Date         : 20261018
+# Date         : 20261207
 #
 
 usage(){
@@ -24,6 +24,9 @@ usage(){
 source /usr/share/linbo/shell_functions
 echo "### $timestamp $(basename "$0") $@ ###"
 
+# TORRENT_PIECESIZE, as linbo_seeder and linbo_download_image read it
+[ -e /etc/default/linbo-torrent ] && source /etc/default/linbo-torrent
+
 echo "### linbo_mktorrent $1"
 
 linbo_mountcache &> /dev/null || exit 1
@@ -33,9 +36,10 @@ cd /cache
 [ -s "$1" ] || usage 1
 
 RC="0"
-echo "Creating $1.torrent ..."
+piecesize="$(torrent_piecesize "$(get_filesize "$1")" "$TORRENT_PIECESIZE")"
+echo "Creating $1.torrent with $(( 1 << (piecesize - 10) )) KiB pieces ..."
 rm -f "$1".torrent
-buildtorrent --announce http://$LINBOSERVER:6969/announce "$1" "$1.torrent" || RC="1"
+buildtorrent -L "$piecesize" --announce http://$LINBOSERVER:6969/announce "$1" "$1.torrent" || RC="1"
 # save torrent hash
 LANG=C btcheck -ni "$1".torrent | grep ^'Torrent Hash' | awk '{print $4}' > "$1".hash || RC="1"
 

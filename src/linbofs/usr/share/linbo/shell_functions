@@ -2,7 +2,7 @@
 # Description  : Common shell functions shared by linbofs scripts
 # Signed-off by: thomas@linuxmuster.net
 # Assisted by  : Claude
-# Date         : 20260817
+# Date         : 20261207
 #
 
 set -o pipefail
@@ -297,6 +297,33 @@ getinfo(){
 get_filesize(){
   ls -l "$1" 2>/dev/null | awk '{print $5}' 2>/dev/null
   return $?
+}
+
+
+# torrent_piecesize <image size in bytes> [<TORRENT_PIECESIZE>]
+# echoes the piece size of a new torrent as a power of two (buildtorrent -L):
+# 22 (4 MiB), 23 or 24 for images that would get more than 10000 pieces.
+# A TORRENT_PIECESIZE from 18 to 24 (/etc/default/linbo-torrent) wins.
+# linbo-torrent on the server has a copy of this function that has to stay
+# identical (tests/shell/test_torrent_piecesize.sh): if server and client
+# pick different sizes for the same image, the torrent hashes differ and
+# every client downloads the whole image again.
+torrent_piecesize(){
+  local size="$1"
+  local piecesize="$2"
+  case "$piecesize" in
+    1[89]|2[0-4]) echo "$piecesize" ; return 0 ;;
+    "") ;;
+    *) echo "Ignoring invalid TORRENT_PIECESIZE=$piecesize, allowed are 18 to 24." >&2 ;;
+  esac
+  piecesize=22
+  case "$size" in
+    ""|*[!0-9]*) echo "$piecesize" ; return 0 ;;
+  esac
+  while [ "$piecesize" -lt 24 ] && [ $(( (size - 1) / (1 << piecesize) + 1 )) -gt 10000 ]; do
+    piecesize=$(( piecesize + 1 ))
+  done
+  echo "$piecesize"
 }
 
 

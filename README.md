@@ -230,6 +230,16 @@ create_* and upload_* commands cannot be used with hostlists, -r and -g options.
   win10-efi_qcow2_torrent: 1 windows (created Fri Jan 27 14:40:02 2023)
   win10-efi_qdiff_torrent: 1 windows (created Fri Jan 27 14:40:04 2023)
   ```
+* New torrents get 4 MiB pieces, or 8 or 16 MiB for images that would
+  otherwise get more than 10000 pieces. This applies to `create` on the server
+  and to the torrent a client builds after an image upload. buildtorrent's own
+  default of 256 KiB lets the seeder read far more from disk than it sends.
+  `TORRENT_PIECESIZE` in `/etc/default/linbo-torrent` sets a fixed size as a
+  power of two (`22` = 4 MiB); run `update-linbofs` after changing it, so that
+  the clients use the same size.
+* Existing torrents keep their piece size. Recreating one with another piece
+  size changes its hash, and every client then downloads that image once in
+  full, so do it at a quiet time.
 
 Full linbo-torrent help:
 ```

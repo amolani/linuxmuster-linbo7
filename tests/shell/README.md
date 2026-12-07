@@ -147,6 +147,13 @@ today without stubs:
   a plain variable rather than a hardcoded path, so it's testable against a
   `$SHUNIT_TMPDIR` fixture file.
 
+- `torrent_piecesize()` (`shell_functions` and `linbo-torrent`) - covered by
+  `test_torrent_piecesize.sh`. The server and the client each have a copy,
+  which have to pick the same piece size for the same image, so the test
+  also compares both copies. It runs `create()` of `linbo-torrent` with
+  stubs for `buildtorrent`, `btcheck` and `linbo-torrent` itself to check
+  that the size reaches `buildtorrent`.
+
 **Wave 2** - functions that need stubs or fixtures before they're unit-testable;
 tracked here rather than forced or used as an excuse to refactor the code
 first:

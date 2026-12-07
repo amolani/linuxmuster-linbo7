@@ -1,10 +1,11 @@
 # /etc/default/linbo-torrent
 #
 # Filename     : linbo-torrent
-# Description  : aria2c options for linbo torrent downloads and seeding
+# Description  : aria2c options for linbo torrent downloads and seeding,
+#                piece size of new torrents
 # Signed-off by: thomas@linuxmuster.net
 # Assisted by  : Claude
-# Date         : 20260925
+# Date         : 20261207
 #
 # aria2c options, only change that if you know exactly what you're doing.
 # Changes take effect on the clients only after running update-linbofs.
@@ -20,3 +21,13 @@ ARIA2C_DWNLD_OPTS="-c --console-log-level=notice --show-console-readout=true --s
 
 # used to seed torrents
 ARIA2C_SEED_OPTS="-V --seed-ratio=0.0"
+
+# piece size of new torrents as a power of two (buildtorrent -L):
+# 18 = 256 KiB, 20 = 1 MiB, 22 = 4 MiB, 23 = 8 MiB, 24 = 16 MiB.
+# Unset: 4 MiB, 8 or 16 MiB for images that would get more than 10000 pieces.
+# The server (linbo-torrent create) and the clients (image upload) must use
+# the same value, so run update-linbofs after changing it.
+# Existing torrents keep their piece size until "linbo-torrent create <image>"
+# rebuilds them. A rebuild with another piece size changes the torrent hash:
+# every client then downloads that image once in full.
+#TORRENT_PIECESIZE=22
