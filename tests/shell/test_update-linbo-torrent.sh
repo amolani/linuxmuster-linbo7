@@ -71,6 +71,18 @@ backups() {
   find "$dir" -name 'linbo-torrent.*' | wc -l
 }
 
+test_piece_size_the_admin_added_to_an_old_default_is_kept() {
+  write_old_default
+  echo "TORRENT_PIECESIZE=20" >> "$conf"
+  run_update
+  assertEquals "rc" 0 "$?"
+  assertEquals "number of backups" 1 "$(backups)"
+  assertEquals "template plus the setting" "$(cat "$TEMPLATE"; echo TORRENT_PIECESIZE=20)" "$(cat "$conf")"
+  assertEquals "value in effect" 20 "$(bash -c '. "$1"; echo "$TORRENT_PIECESIZE"' sh "$conf")"
+  assertTrue "conf is no longer outdated" \
+    "bash -c '. \"\$1\" && ! is_outdated \"\$2\"' sh '$SHUNIT_TMPDIR/update_linbo_torrent.sh' '$conf'"
+}
+
 test_old_default_is_replaced_backed_up_and_restarted() {
   write_old_default
   cp "$conf" "$SHUNIT_TMPDIR/expected_backup"

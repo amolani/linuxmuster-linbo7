@@ -236,7 +236,13 @@ create_* and upload_* commands cannot be used with hostlists, -r and -g options.
   default of 256 KiB lets the seeder read far more from disk than it sends.
   `TORRENT_PIECESIZE` in `/etc/default/linbo-torrent` sets a fixed size as a
   power of two (`22` = 4 MiB); run `update-linbofs` after changing it, so that
-  the clients use the same size.
+  the clients use the same size. `update-linbofs` warns about an invalid
+  value, and `linbo-torrent create` warns while the file is newer than
+  `linbofs64`.
+* The package runs `update-linbofs` on every upgrade, and a client uses the
+  new linbofs from its next boot. A client that stayed in LINBO during the
+  upgrade still builds 256 KiB torrents: restart it before it uploads an
+  image.
 * Existing torrents keep their piece size. Recreating one with another piece
   size changes its hash, and every client then downloads that image once in
   full, so do it at a quiet time.

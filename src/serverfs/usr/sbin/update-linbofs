@@ -6,7 +6,7 @@
 #
 # thomas@linuxmuster.net
 # GPL V3
-# 20260801
+# 20261209
 #
 
 # read linuxmuster environment
@@ -385,6 +385,22 @@ provide_firmware() {
 }
 
 
+# check_torrent_piecesize <defaults file>
+# Warns about a TORRENT_PIECESIZE that linbo-torrent and the clients ignore
+# (torrent_piecesize in linbo-torrent): they fall back to the automatic
+# piece size, and the warning would otherwise only show in the output of
+# linbo-torrent create.
+check_torrent_piecesize() {
+	local value
+	[ -e "$1" ] || return 0
+	value="$(unset TORRENT_PIECESIZE; . "$1" > /dev/null 2>&1; echo "${TORRENT_PIECESIZE-}")"
+	case "$value" in
+		""|1[89]|2[0-4]) return 0 ;;
+	esac
+	echo "WARNING! Ignoring invalid TORRENT_PIECESIZE=$value in $1, allowed are 18 to 24. New torrents get the automatic piece size."
+}
+
+
 create_linbofs() {
 	local linbofs="linbofs64"
 	local linbofs_template="$LINBOVARDIR/${linbofs}.tar.xz"
@@ -453,6 +469,7 @@ create_linbofs() {
 	done
 
 	# copy linbo-torrent defaults
+	check_torrent_piecesize /etc/default/linbo-torrent
 	cp -f /etc/default/linbo-torrent etc/default || bailout "Failed to copy linbo-torrent defaults!"
 
 	# copy default start.conf

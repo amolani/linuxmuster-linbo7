@@ -4,7 +4,7 @@
 # Description  : starts tmux sessions for each valid torrent in LINBODIR
 # Signed-off by: thomas@linuxmuster.net
 # Assisted by  : Claude
-# Date         : 20261207
+# Date         : 20261209
 #
 
 # read environment
@@ -16,7 +16,8 @@ THELPER=$LINBOSHAREDIR/linbo-torrenthelper.sh
 LINBOIMGEXT="qcow2 qdiff iso"
 
 # TORRENT_PIECESIZE for new torrents
-[ -e /etc/default/linbo-torrent ] && source /etc/default/linbo-torrent
+TORRENT_DEFAULTS="/etc/default/linbo-torrent"
+[ -e "$TORRENT_DEFAULTS" ] && source "$TORRENT_DEFAULTS"
 
 # start of functions
 
@@ -92,6 +93,19 @@ torrent_piecesize(){
   echo "$piecesize"
 }
 
+# warn_stale_linbofs
+# warns if the clients may use other settings than the server: they read
+# the copy of the defaults file the last update-linbofs put into linbofs64,
+# the server reads the file itself. With another TORRENT_PIECESIZE, a
+# torrent built here gets another hash than the one a client builds after
+# an image upload.
+warn_stale_linbofs(){
+  local linbofs="$LINBODIR/linbofs64"
+  [ -e "$TORRENT_DEFAULTS" ] || return 0
+  [ "$TORRENT_DEFAULTS" -nt "$linbofs" ] || return 0
+  echo "Warning: $TORRENT_DEFAULTS is newer than $linbofs. Run update-linbofs, so that the clients use the same settings (TORRENT_PIECESIZE)." >&2
+}
+
 # save torrent hash
 save_hash(){
   local torrent="$1"
@@ -135,6 +149,7 @@ create(){
   # stop torrent service
   linbo-torrent status | grep -q ^"$session" && linbo-torrent stop "$IMGLIST"
   cd "$tdir"
+  warn_stale_linbofs
   piecesize="$(torrent_piecesize "$(stat -c %s "$image")" "$TORRENT_PIECESIZE")"
   echo "Creating $torrent with $(( 1 << (piecesize - 10) )) KiB pieces ..."
   rm -f "$torrent"

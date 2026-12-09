@@ -3,7 +3,7 @@
 # Filename     : test_torrent_piecesize.sh
 # Description  : piece size of new torrents, same on server and client
 # Assisted by  : Claude
-# Date         : 20261207
+# Date         : 20261209
 #
 # torrent_piecesize() picks the piece size of a new torrent from the image
 # size, or takes TORRENT_PIECESIZE from /etc/default/linbo-torrent. The
@@ -22,6 +22,7 @@ SERVER="$(dirname "$0")/../../src/serverfs/usr/sbin/linbo-torrent"
 CLIENT="$(dirname "$0")/../../src/linbofs/usr/share/linbo/shell_functions"
 MKTORRENT="$(dirname "$0")/../../src/linbofs/usr/bin/linbo_mktorrent"
 TEMPLATE="$(dirname "$0")/../../src/serverfs/usr/share/linuxmuster/templates/linbo-torrent"
+UPDATE_LINBOFS="$(dirname "$0")/../../src/serverfs/usr/sbin/update-linbofs"
 
 MIB=1048576
 
@@ -29,7 +30,9 @@ oneTimeSetUp() {
   . "$(dirname "$0")/lib/extract_function.sh"
   extract_function "$SERVER" torrent_piecesize > "$SHUNIT_TMPDIR/server_piecesize.sh"
   extract_function "$CLIENT" torrent_piecesize > "$SHUNIT_TMPDIR/client_piecesize.sh"
-  extract_function "$SERVER" torrent_piecesize save_hash create > "$SHUNIT_TMPDIR/server_create.sh"
+  extract_function "$SERVER" torrent_piecesize save_hash warn_stale_linbofs create > "$SHUNIT_TMPDIR/server_create.sh"
+  extract_function "$UPDATE_LINBOFS" check_torrent_piecesize > "$SHUNIT_TMPDIR/check_piecesize.sh"
+  extract_function "$CLIENT" get_filesize > "$SHUNIT_TMPDIR/get_filesize.sh"
   . "$SHUNIT_TMPDIR/client_piecesize.sh"
   mkdir -p "$SHUNIT_TMPDIR/bin"
   # buildtorrent stub: logs its arguments, writes the output file
@@ -53,11 +56,13 @@ EOF
 }
 
 setUp() {
+  TORRENT_DEFAULTS=""
+  LINBODIR="$SHUNIT_TMPDIR/linbo"
   BUILDTORRENT_LOG="$SHUNIT_TMPDIR/buildtorrent.log"
   LINBO_TORRENT_LOG="$SHUNIT_TMPDIR/linbo-torrent.log"
   IMAGEDIR="$SHUNIT_TMPDIR/images/noble"
-  rm -rf "$SHUNIT_TMPDIR/images" "$BUILDTORRENT_LOG" "$LINBO_TORRENT_LOG"
-  mkdir -p "$IMAGEDIR"
+  rm -rf "$SHUNIT_TMPDIR/images" "$LINBODIR" "$BUILDTORRENT_LOG" "$LINBO_TORRENT_LOG"
+  mkdir -p "$IMAGEDIR" "$LINBODIR"
 }
 
 # server copy of torrent_piecesize under bash
@@ -65,12 +70,18 @@ server_piecesize() {
   bash -c '. "$1" && shift && torrent_piecesize "$@"' sh "$SHUNIT_TMPDIR/server_piecesize.sh" "$@"
 }
 
-# runs create() of linbo-torrent for an image, without starting the seeder
+# runs create() of linbo-torrent for an image, without starting the seeder;
+# TORRENT_DEFAULTS and LINBODIR are taken from the caller
 run_create() {
   BUILDTORRENT_LOG="$BUILDTORRENT_LOG" LINBO_TORRENT_LOG="$LINBO_TORRENT_LOG" \
     PATH="$SHUNIT_TMPDIR/bin:$PATH" IMGLIST="$1" START=no serverip=10.0.0.1 \
-    TORRENT_PIECESIZE="$2" \
-    bash -c '. "$1" && create' sh "$SHUNIT_TMPDIR/server_create.sh" > /dev/null 2>&1
+    TORRENT_PIECESIZE="$2" TORRENT_DEFAULTS="$TORRENT_DEFAULTS" LINBODIR="$LINBODIR" \
+    bash -c '. "$1" && create' sh "$SHUNIT_TMPDIR/server_create.sh" > /dev/null 2> "$SHUNIT_TMPDIR/create.err"
+}
+
+# runs check_torrent_piecesize of update-linbofs on a defaults file
+run_check() {
+  bash -c '. "$1" && check_torrent_piecesize "$2"' sh "$SHUNIT_TMPDIR/check_piecesize.sh" "$1"
 }
 
 test_server_and_client_copies_are_identical() {
@@ -146,6 +157,56 @@ test_create_reads_the_size_of_the_image() {
   truncate -s $((10000 * 4 * MIB + 1)) "$IMAGEDIR/noble.qcow2"
   run_create "$IMAGEDIR/noble.qcow2" ""
   assertContains "$(cat "$BUILDTORRENT_LOG")" "-L 23 "
+}
+
+test_create_warns_while_the_defaults_are_newer_than_linbofs() {
+  echo image > "$IMAGEDIR/noble.qcow2"
+  TORRENT_DEFAULTS="$SHUNIT_TMPDIR/linbo-torrent.defaults"
+  touch -t 202612011000 "$LINBODIR/linbofs64"
+  touch -t 202612021000 "$TORRENT_DEFAULTS"
+  run_create "$IMAGEDIR/noble.qcow2" ""
+  assertContains "$(cat "$SHUNIT_TMPDIR/create.err")" "Run update-linbofs"
+  assertContains "torrent is built anyway" "$(cat "$BUILDTORRENT_LOG")" "-L 22 "
+
+  touch -t 202612031000 "$LINBODIR/linbofs64"
+  run_create "$IMAGEDIR/noble.qcow2" ""
+  assertNull "$(cat "$SHUNIT_TMPDIR/create.err")"
+}
+
+test_create_without_a_defaults_file_gives_no_warning() {
+  echo image > "$IMAGEDIR/noble.qcow2"
+  TORRENT_DEFAULTS="$SHUNIT_TMPDIR/missing.defaults"
+  run_create "$IMAGEDIR/noble.qcow2" ""
+  assertNull "$(cat "$SHUNIT_TMPDIR/create.err")"
+}
+
+test_update_linbofs_warns_about_what_torrent_piecesize_ignores() {
+  defaults="$SHUNIT_TMPDIR/check.defaults"
+  for value in 17 18 20 22 24 25 4M 022 "22 "; do
+    printf 'ARIA2C_SEED_OPTS="-V"\nTORRENT_PIECESIZE="%s"\n' "$value" > "$defaults"
+    ignored="$(torrent_piecesize 1 "$value" 2>&1 > /dev/null)"
+    warning="$(run_check "$defaults")"
+    if [ -n "$ignored" ]; then
+      assertContains "setting '$value'" "$warning" "Ignoring invalid TORRENT_PIECESIZE=$value "
+    else
+      assertNull "setting '$value'" "$warning"
+    fi
+  done
+  printf '#TORRENT_PIECESIZE=22\n' > "$defaults"
+  assertNull "unset" "$(TORRENT_PIECESIZE=99 run_check "$defaults")"
+  assertNull "no file" "$(run_check "$SHUNIT_TMPDIR/missing.defaults")"
+}
+
+test_client_and_server_read_the_same_image_size() {
+  # linbo_mktorrent takes the size from get_filesize, linbo-torrent create
+  # from stat -c %s: both have to give the apparent size of a sparse image
+  . "$SHUNIT_TMPDIR/get_filesize.sh"
+  truncate -s $((10000 * 4 * MIB + 1)) "$IMAGEDIR/noble.qcow2"
+  echo image > "$IMAGEDIR/small.qcow2"
+  for image in "$IMAGEDIR/noble.qcow2" "$IMAGEDIR/small.qcow2"; do
+    assertEquals "$image" "$(stat -c %s "$image")" "$(get_filesize "$image")"
+  done
+  assertEquals $((10000 * 4 * MIB + 1)) "$(get_filesize "$IMAGEDIR/noble.qcow2")"
 }
 
 test_linbo_mktorrent_passes_the_piece_size_to_buildtorrent() {

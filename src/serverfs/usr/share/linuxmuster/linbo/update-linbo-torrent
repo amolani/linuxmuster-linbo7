@@ -4,7 +4,7 @@
 # Description  : replace an outdated /etc/default/linbo-torrent with the current template
 # Signed-off by: thomas@linuxmuster.net
 # Assisted by  : Claude
-# Date         : 20261018
+# Date         : 20261209
 #
 
 # linbo-configure.sh copies /etc/default/linbo-torrent from the template
@@ -16,8 +16,10 @@
 # --bt-enable-lpd in ARIA2C_GLOBAL_OPTS is the default of an older release:
 # it is backed up with a timestamp and replaced by the template, then
 # linbo-torrent is restarted to seed with the new options. Changes an admin
-# made to such a file are only kept in the backup. The clients get the new
-# file with the next update-linbofs, which linbo-configure.sh runs anyway.
+# made to such a file are only kept in the backup, except a TORRENT_PIECESIZE
+# line: the old defaults have none, so the admin added it, and it is carried
+# over to the new file. The clients get the new file with the next
+# update-linbofs, which linbo-configure.sh runs anyway.
 #
 # A file in the new header format or with --bt-enable-lpd is left alone.
 # Safe to run repeatedly: reports "nothing to do" once the file is current.
@@ -36,6 +38,7 @@ update_linbo_torrent(){
   local conf="$1"
   local tpl="$2"
   local backup
+  local setting
   if [ ! -e "$conf" ]; then
     echo "$conf not found, nothing to do."
     return 0
@@ -52,6 +55,11 @@ update_linbo_torrent(){
   echo "Replacing outdated $conf with the current template (#152), backup: $backup"
   cp -p "$conf" "$backup" || return 1
   cp "$tpl" "$conf" || return 1
+  setting="$(grep -E '^[[:space:]]*(export[[:space:]]+)?TORRENT_PIECESIZE=' "$backup" | tail -n 1)"
+  if [ -n "$setting" ]; then
+    echo "Keeping $setting"
+    printf '%s\n' "$setting" >> "$conf" || return 1
+  fi
   echo "Restarting linbo-torrent ..."
   systemctl restart linbo-torrent.service
 }
